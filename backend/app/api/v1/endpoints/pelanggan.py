@@ -143,12 +143,27 @@ def checkout_pesanan(
                 detail=f"Menu dengan ID {item_data.menu_item_id} tidak ditemukan."
             )
 
-        # Validasi ketersediaan menu (BR-07)
-        if not menu.is_available:
+        # Validasi ketersediaan & stok menu (BR-07)
+        if not menu.is_available or menu.stock <= 0:
+            if menu.stock <= 0 and menu.is_available:
+                menu.is_available = False
+                db.commit()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Menu '{menu.name}' sedang tidak tersedia dan tidak dapat dipesan."
+                detail=f"Menu '{menu.name}' sedang tidak tersedia / stok habis dan tidak dapat dipesan."
             )
+
+        if item_data.quantity > menu.stock:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Stok '{menu.name}' tidak mencukupi (tersisa {menu.stock}, diminta {item_data.quantity})."
+            )
+
+        # Kurangi stok dan otomatis nonaktifkan jika stok habis (0)
+        menu.stock -= item_data.quantity
+        if menu.stock <= 0:
+            menu.stock = 0
+            menu.is_available = False
 
         item_subtotal = menu.price * item_data.quantity
         subtotal += item_subtotal
@@ -285,6 +300,15 @@ def batalkan_pesanan_mandiri(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Pesanan sudah dikonfirmasi Kasir atau diproses Dapur, sehingga tidak dapat dibatalkan lagi (BR-03)."
         )
+
+    # Kembalikan stok menu ketika pesanan dibatalkan
+    for order_item in order.items:
+        menu = db.query(MenuItem).filter(MenuItem.id == order_item.menu_item_id).first()
+        if menu:
+            was_empty = menu.stock <= 0
+            menu.stock += order_item.quantity
+            if was_empty and menu.stock > 0:
+                menu.is_available = True
 
     order.status = OrderStatus.DIBATALKAN
     order.cancelled_at = datetime.utcnow()

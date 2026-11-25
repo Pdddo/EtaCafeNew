@@ -136,6 +136,7 @@ def init_database():
                 price=48000,
                 description="Iga sapi empuk kuah rempah bening gurih bertabur daun seledri dan emping.",
                 image_url="https://images.unsplash.com/photo-1547592180-85f173990554?w=600",
+                stock=0,
                 is_available=False, # FR-34 & BR-07: Contoh menu habis / tidak tersedia
             ),
             MenuItem(

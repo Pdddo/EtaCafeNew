@@ -76,7 +76,11 @@ def daftar_seluruh_menu(db: Session = Depends(get_db)):
 def tambah_menu_baru(payload: MenuItemCreate, db: Session = Depends(get_db)):
     """FR-27 & BR-06: Manajer menambah data menu baru."""
     _pastikan_kategori_ada(db, payload.category_id)
-    menu = MenuItem(**payload.model_dump())
+    data = payload.model_dump()
+    if data.get("stock", 0) <= 0:
+        data["stock"] = 0
+        data["is_available"] = False
+    menu = MenuItem(**data)
     db.add(menu)
     db.commit()
     db.refresh(menu)
@@ -84,17 +88,52 @@ def tambah_menu_baru(payload: MenuItemCreate, db: Session = Depends(get_db)):
 
 @router.put("/menus/{menu_id}", response_model=MenuItemOut)
 def ubah_data_menu(menu_id: int, payload: MenuItemUpdate, db: Session = Depends(get_db)):
-    """FR-28, FR-30 & BR-06: Manajer mengubah data menu dan mengatur harga."""
+    """FR-28, FR-30 & BR-06: Manajer mengubah data menu, harga, dan stok."""
     menu = db.query(MenuItem).filter(MenuItem.id == menu_id).first()
     if not menu:
         raise HTTPException(status_code=404, detail="Item menu tidak ditemukan.")
 
+    old_stock = menu.stock
     data = payload.model_dump(exclude_unset=True)
     if "category_id" in data and data["category_id"] is not None:
         _pastikan_kategori_ada(db, data["category_id"])
 
     for key, val in data.items():
         setattr(menu, key, val)
+
+    # Jika stok habis (0), menu otomatis menjadi tidak tersedia
+    if menu.stock <= 0:
+        menu.stock = 0
+        menu.is_available = False
+    elif "stock" in data and old_stock <= 0 and menu.stock > 0 and "is_available" not in data:
+        menu.is_available = True
+
+    db.commit()
+    db.refresh(menu)
+    return menu
+
+@router.patch("/menus/{menu_id}/stock", response_model=MenuItemOut)
+def atur_stok_menu(
+    menu_id: int,
+    stock: int = Query(..., ge=0, description="Jumlah stok baru (>= 0)"),
+    db: Session = Depends(get_db)
+):
+    """
+    Manajer mengatur jumlah stok menu secara langsung.
+    Otomatis menonaktifkan menu jika stok = 0, dan mengaktifkan kembali jika diisi dari 0 ke > 0.
+    """
+    menu = db.query(MenuItem).filter(MenuItem.id == menu_id).first()
+    if not menu:
+        raise HTTPException(status_code=404, detail="Item menu tidak ditemukan.")
+
+    old_stock = menu.stock
+    menu.stock = stock
+    if stock <= 0:
+        menu.stock = 0
+        menu.is_available = False
+    elif old_stock <= 0 and stock > 0:
+        menu.is_available = True
+
     db.commit()
     db.refresh(menu)
     return menu
@@ -105,10 +144,16 @@ def atur_ketersediaan_menu(menu_id: int, is_available: bool, db: Session = Depen
     FR-34 & BR-07:
     Manajer mengatur ketersediaan menu secara langsung (menandai item menu tersedia atau tidak tersedia).
     Item yang ditandai 'Tidak Tersedia' dilarang dipesan oleh pelanggan.
+    Jika stok = 0, menu tidak dapat diaktifkan sebelum stok ditambah.
     """
     menu = db.query(MenuItem).filter(MenuItem.id == menu_id).first()
     if not menu:
         raise HTTPException(status_code=404, detail="Item menu tidak ditemukan.")
+    if is_available and menu.stock <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Menu '{menu.name}' tidak dapat diaktifkan karena stok sedang habis (0). Silakan tambah stok terlebih dahulu."
+        )
     menu.is_available = is_available
     db.commit()
     db.refresh(menu)

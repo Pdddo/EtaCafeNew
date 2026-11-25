@@ -126,15 +126,34 @@ export default function PesananBaruPage() {
   const serviceFee = taxableAmount > 0 ? Math.round(taxableAmount * 0.05) : 0; // Biaya Layanan 5%
   const grandTotal = taxableAmount + taxAmount + serviceFee;
 
+  // Handle Category Switch (Reset Search)
+  const handleSelectCategory = (catId: number | null) => {
+    setSelectedCategoryId(catId);
+    setSearchKeyword('');
+  };
+
   // Cart Actions
-  const handleAddToCart = (menuItem: MenuItem) => {
+  const handleAddToCart = (menuItem: any) => {
+    const maxStock = menuItem.stock;
+    const isAvail = (menuItem.is_available ?? menuItem.isAvailable ?? true) && (maxStock === undefined || maxStock > 0);
+    if (!isAvail) {
+      setErrorMessage(`Menu "${menuItem.name}" sedang habis / tidak tersedia.`);
+      return;
+    }
+
     setCart((prev) => {
       const idx = prev.findIndex((c) => String(c.menuItem.id) === String(menuItem.id));
       if (idx >= 0) {
+        if (maxStock !== undefined && prev[idx].quantity >= maxStock) {
+          setErrorMessage(`Stok "${menuItem.name}" tersisa ${maxStock} porsi.`);
+          return prev;
+        }
+        setErrorMessage(null);
         const updated = [...prev];
         updated[idx] = { ...updated[idx], quantity: updated[idx].quantity + 1 };
         return updated;
       } else {
+        setErrorMessage(null);
         return [...prev, { menuItem, quantity: 1, notes: '' }];
       }
     });
@@ -145,7 +164,12 @@ export default function PesananBaruPage() {
       return prev
         .map((entry) => {
           if (String(entry.menuItem.id) === String(menuId)) {
+            const maxStock = (entry.menuItem as any).stock;
             const nextQty = entry.quantity + delta;
+            if (delta > 0 && maxStock !== undefined && nextQty > maxStock) {
+              setErrorMessage(`Stok "${entry.menuItem.name}" maksimal ${maxStock} porsi.`);
+              return entry;
+            }
             return nextQty > 0 ? { ...entry, quantity: nextQty } : null;
           }
           return entry;
@@ -291,7 +315,7 @@ export default function PesananBaruPage() {
             <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }}>
               <button
                 type="button"
-                onClick={() => setSelectedCategoryId(null)}
+                onClick={() => handleSelectCategory(null)}
                 style={{
                   padding: '6px 14px',
                   borderRadius: '9999px',
@@ -311,7 +335,7 @@ export default function PesananBaruPage() {
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => setSelectedCategoryId(cat.id)}
+                  onClick={() => handleSelectCategory(cat.id)}
                   style={{
                     padding: '6px 14px',
                     borderRadius: '9999px',
@@ -344,6 +368,8 @@ export default function PesananBaruPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '16px' }}>
               {filteredMenu.map((item: any) => {
                 const img = item.image_url || item.imageUrl || 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=400';
+                const stockCount = item.stock ?? 20;
+                const isAvail = (item.is_available ?? item.isAvailable ?? true) && stockCount > 0;
                 return (
                   <div
                     key={item.id}
@@ -357,9 +383,10 @@ export default function PesananBaruPage() {
                       flexDirection: 'column',
                       justifyContent: 'space-between',
                       transition: 'transform 0.2s',
+                      opacity: isAvail ? 1 : 0.65,
                     }}
                   >
-                    <div style={{ height: '110px', backgroundColor: '#e6ded5', overflow: 'hidden' }}>
+                    <div style={{ height: '110px', backgroundColor: '#e6ded5', overflow: 'hidden', position: 'relative' }}>
                       <img
                         src={img}
                         alt={item.name}
@@ -368,6 +395,21 @@ export default function PesananBaruPage() {
                           e.target.src = 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=400';
                         }}
                       />
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: '8px',
+                          right: '8px',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 8px',
+                          borderRadius: '9999px',
+                          backgroundColor: !isAvail ? '#fee2e2' : stockCount <= 5 ? '#fef3c7' : 'rgba(255,255,255,0.92)',
+                          color: !isAvail ? '#991b1b' : stockCount <= 5 ? '#92400e' : '#166534',
+                        }}
+                      >
+                        {!isAvail ? 'Habis' : `Stok: ${stockCount}`}
+                      </span>
                     </div>
 
                     <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'space-between' }}>
@@ -382,20 +424,21 @@ export default function PesananBaruPage() {
 
                       <button
                         type="button"
+                        disabled={!isAvail}
                         onClick={() => handleAddToCart(item)}
                         style={{
                           width: '100%',
                           padding: '7px 0',
                           borderRadius: '8px',
                           border: 'none',
-                          backgroundColor: '#2c1810',
-                          color: '#fff',
+                          backgroundColor: isAvail ? '#2c1810' : '#d6d3d1',
+                          color: isAvail ? '#fff' : '#78716c',
                           fontWeight: 700,
                           fontSize: '12px',
-                          cursor: 'pointer',
+                          cursor: isAvail ? 'pointer' : 'not-allowed',
                         }}
                       >
-                        + Tambah ke Keranjang
+                        {isAvail ? '+ Tambah ke Keranjang' : 'Stok Habis / Nonaktif'}
                       </button>
                     </div>
                   </div>

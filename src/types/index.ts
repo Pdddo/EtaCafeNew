@@ -16,6 +16,7 @@ export interface MenuItem {
   category: string;
   price: number;
   description: string;
+  stock?: number;
   isAvailable: boolean;
   imageUrl: string;
 }

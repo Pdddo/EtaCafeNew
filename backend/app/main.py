@@ -13,10 +13,32 @@ from app.api.v1.endpoints import auth, pelanggan, kasir, dapur, manajer
 # Otomatis membuat semua tabel jika belum ada
 Base.metadata.create_all(bind=engine)
 
-# Auto-migration: ubah image_url ke TEXT agar mendukung Base64 / URL panjang di PostgreSQL
+# Auto-migration 1: ubah image_url ke TEXT agar mendukung Base64 / URL panjang di PostgreSQL
+if not settings.DATABASE_URL.startswith("sqlite"):
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE menu_items ALTER COLUMN image_url TYPE TEXT;"))
+    except Exception:
+        pass
+
+# Auto-migration 2: tambahkan kolom stock pada menu_items jika belum ada & sinkronkan status habis
 try:
     with engine.begin() as conn:
-        conn.execute(text("ALTER TABLE menu_items ALTER COLUMN image_url TYPE TEXT;"))
+        if settings.DATABASE_URL.startswith("sqlite"):
+            cols = [row[1] for row in conn.execute(text("PRAGMA table_info(menu_items)")).fetchall()]
+            if "stock" not in cols:
+                conn.execute(text("ALTER TABLE menu_items ADD COLUMN stock INTEGER NOT NULL DEFAULT 20;"))
+                conn.execute(text("UPDATE menu_items SET stock = 0 WHERE is_available = 0;"))
+            conn.execute(text("UPDATE menu_items SET is_available = 0 WHERE stock <= 0;"))
+        else:
+            res = conn.execute(text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name='menu_items' AND column_name='stock';"
+            )).fetchone()
+            if not res:
+                conn.execute(text("ALTER TABLE menu_items ADD COLUMN stock INTEGER NOT NULL DEFAULT 20;"))
+                conn.execute(text("UPDATE menu_items SET stock = 0 WHERE is_available = FALSE;"))
+            conn.execute(text("UPDATE menu_items SET is_available = FALSE WHERE stock <= 0;"))
 except Exception:
     pass
 

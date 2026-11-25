@@ -104,7 +104,7 @@ const FALLBACK_MENUS: Record<number, MenuItemData> = {
 };
 
 export default function DetailPage() {
-  const { addToCart } = useCart();
+  const { cart, addToCart } = useCart();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const [item, setItem] = useState<MenuItemData | null>(null);
@@ -135,10 +135,22 @@ export default function DetailPage() {
     };
   }, [id]);
 
+  const stockCount = item ? (item.stock ?? 20) : 0;
+  const inCartQty = item ? (cart.find((c) => c.menu_item_id === item.id)?.quantity || 0) : 0;
+  const remainingAddable = Math.max(0, stockCount - inCartQty);
+  const isAvailable = Boolean(item && item.is_available && stockCount > 0);
+
   const handleAdd = () => {
-    if (!item) return;
-    addToCart(item, quantity);
-    setToastMessage(`✓ ${quantity}x ${item.name} berhasil ditambahkan!`);
+    if (!item || !isAvailable) return;
+    if (remainingAddable <= 0) {
+      setToastMessage(`⚠ Seluruh stok tersedia (${stockCount}) sudah berada di keranjang!`);
+      setTimeout(() => setToastMessage(null), 2400);
+      return;
+    }
+    const qtyToAdd = Math.min(quantity, remainingAddable);
+    addToCart(item, qtyToAdd);
+    setQuantity(1);
+    setToastMessage(`✓ ${qtyToAdd}x ${item.name} berhasil ditambahkan!`);
     setTimeout(() => {
       setToastMessage(null);
     }, 2200);
@@ -172,7 +184,7 @@ export default function DetailPage() {
               }}
             />
 
-            {!item.is_available && (
+            {!isAvailable && (
               <div className="unavail-badge">Menu Sedang Habis</div>
             )}
 
@@ -180,6 +192,9 @@ export default function DetailPage() {
               <div className="hero-info-left">
                 <h1 className="hero-product-name">{item.name}</h1>
                 <p className="hero-product-desc">{item.description}</p>
+                <div style={{ marginTop: '8px', fontSize: '13px', fontWeight: 700, color: isAvailable ? '#a7f3d0' : '#fecaca' }}>
+                  {isAvailable ? `Stok tersedia: ${stockCount} porsi` : 'Stok Habis (0 porsi)'}
+                </div>
               </div>
 
               <div className="hero-info-right">
@@ -189,6 +204,7 @@ export default function DetailPage() {
                   <button
                     type="button"
                     className="qty-btn"
+                    disabled={!isAvailable}
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   >
                     −
@@ -197,7 +213,8 @@ export default function DetailPage() {
                   <button
                     type="button"
                     className="qty-btn"
-                    onClick={() => setQuantity((q) => q + 1)}
+                    disabled={!isAvailable || quantity >= Math.max(1, remainingAddable)}
+                    onClick={() => setQuantity((q) => Math.min(Math.max(1, remainingAddable), q + 1))}
                   >
                     +
                   </button>
@@ -206,10 +223,10 @@ export default function DetailPage() {
                 <button
                   type="button"
                   className="btn-add-to-cart"
-                  disabled={!item.is_available}
+                  disabled={!isAvailable || remainingAddable <= 0}
                   onClick={handleAdd}
                 >
-                  {item.is_available ? 'Add to Cart' : 'Stok Habis'}
+                  {!isAvailable ? 'Stok Habis' : remainingAddable <= 0 ? 'Batas Stok di Keranjang' : 'Add to Cart'}
                 </button>
               </div>
             </div>

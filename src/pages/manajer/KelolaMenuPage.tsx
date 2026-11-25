@@ -10,6 +10,7 @@ import {
   getMenus,
   createMenu,
   updateMenu,
+  updateMenuStock,
   toggleMenuAvailability,
   deleteMenu,
   getCategories,
@@ -38,10 +39,13 @@ export default function KelolaMenuPage() {
     name: '',
     category_id: 0,
     price: 0,
+    stock: 20,
     description: '',
     image_url: '',
     is_available: true,
   });
+  const [stockDrafts, setStockDrafts] = useState<Record<string, number>>({});
+  const [savingStockId, setSavingStockId] = useState<string | number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -95,10 +99,56 @@ export default function KelolaMenuPage() {
     });
   }, [menus, searchQuery, selectedCategory]);
 
+  // Handle Category Switch (Reset Search)
+  const handleSelectCategory = (catValue: string) => {
+    setSelectedCategory(catValue);
+    setSearchQuery('');
+  };
+
+  // Handle Quick Stock Update
+  const handleQuickStockSave = async (item: ManajerMenuItem, targetStock: number) => {
+    const cleanStock = Math.max(0, Math.floor(Number(targetStock) || 0));
+    try {
+      setSavingStockId(item.id);
+      const updated = await updateMenuStock(item.id, cleanStock);
+      const nextAvail = cleanStock <= 0 ? false : (updated.is_available ?? true);
+      setMenus((prev) =>
+        prev.map((m) =>
+          m.id === item.id
+            ? { ...m, stock: cleanStock, is_available: nextAvail, isAvailable: nextAvail }
+            : m
+        )
+      );
+      setStockDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[String(item.id)];
+        return copy;
+      });
+      setSuccessMsg(
+        cleanStock === 0
+          ? `Stok "${item.name}" diatur ke 0 — menu otomatis berstatus HABIS.`
+          : `Stok "${item.name}" berhasil diperbarui menjadi ${cleanStock} porsi.`
+      );
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err: any) {
+      alert(`Gagal memperbarui stok: ${err?.message || 'Terjadi kesalahan'}`);
+    } finally {
+      setSavingStockId(null);
+    }
+  };
+
   // Handle Toggle Availability
   const handleToggle = async (item: ManajerMenuItem) => {
-    const currentStatus = item.is_available ?? item.isAvailable ?? true;
+    const currentStock = item.stock ?? 0;
+    const currentStatus = (item.is_available ?? item.isAvailable ?? true) && currentStock > 0;
     const newStatus = !currentStatus;
+
+    if (newStatus && currentStock <= 0) {
+      alert(
+        `Menu "${item.name}" tidak dapat diaktifkan karena stok sedang habis (0). Silakan tambah jumlah stok terlebih dahulu.`
+      );
+      return;
+    }
 
     try {
       await toggleMenuAvailability(item.id, newStatus);
@@ -127,6 +177,7 @@ export default function KelolaMenuPage() {
       name: '',
       category_id: categories.length > 0 ? Number(categories[0].id) : 1,
       price: 0,
+      stock: 20,
       description: '',
       image_url: '',
       is_available: true,
@@ -137,14 +188,16 @@ export default function KelolaMenuPage() {
 
   // Open Edit Modal
   const openEditModal = (item: ManajerMenuItem) => {
+    const currentStock = item.stock ?? 20;
     setEditingItem(item);
     setFormData({
       name: item.name,
       category_id: Number(item.category_id || item.category_rel?.id || 1),
       price: item.price,
+      stock: currentStock,
       description: item.description || '',
       image_url: item.image_url || item.imageUrl || '',
-      is_available: item.is_available ?? item.isAvailable ?? true,
+      is_available: currentStock <= 0 ? false : (item.is_available ?? item.isAvailable ?? true),
     });
     setFormError(null);
     setIsModalOpen(true);
@@ -161,10 +214,17 @@ export default function KelolaMenuPage() {
       setFormError('Harga menu wajib bernilai positif (> 0). (BR-06)');
       return;
     }
+    if (formData.stock < 0) {
+      setFormError('Stok menu tidak boleh bernilai negatif.');
+      return;
+    }
     if (!formData.category_id) {
       setFormError('Pilih kategori yang valid.');
       return;
     }
+
+    const cleanStock = Math.max(0, Math.floor(Number(formData.stock) || 0));
+    const finalAvailable = cleanStock <= 0 ? false : formData.is_available;
 
     try {
       setSubmitting(true);
@@ -175,19 +235,25 @@ export default function KelolaMenuPage() {
           name: formData.name,
           category_id: formData.category_id,
           price: Number(formData.price),
+          stock: cleanStock,
           description: formData.description,
           image_url: formData.image_url,
-          is_available: formData.is_available,
+          is_available: finalAvailable,
         });
-        setSuccessMsg(`Menu "${formData.name}" berhasil diperbarui.`);
+        setSuccessMsg(
+          cleanStock === 0
+            ? `Menu "${formData.name}" diperbarui (stok 0 — otomatis berstatus Habis).`
+            : `Menu "${formData.name}" berhasil diperbarui.`
+        );
       } else {
         await createMenu({
           name: formData.name,
           category_id: formData.category_id,
           price: Number(formData.price),
+          stock: cleanStock,
           description: formData.description,
           image_url: formData.image_url,
-          is_available: formData.is_available,
+          is_available: finalAvailable,
         });
         setSuccessMsg(`Menu baru "${formData.name}" berhasil ditambahkan.`);
       }
@@ -293,7 +359,7 @@ export default function KelolaMenuPage() {
           <button
             type="button"
             className={`manajer-subnav-pill ${selectedCategory === 'all' ? 'active' : ''}`}
-            onClick={() => setSelectedCategory('all')}
+            onClick={() => handleSelectCategory('all')}
           >
             Semua Menu ({menus.length})
           </button>
@@ -304,7 +370,7 @@ export default function KelolaMenuPage() {
               className={`manajer-subnav-pill ${
                 selectedCategory === String(c.id) ? 'active' : ''
               }`}
-              onClick={() => setSelectedCategory(String(c.id))}
+              onClick={() => handleSelectCategory(String(c.id))}
             >
               {c.name}
             </button>
@@ -354,7 +420,10 @@ export default function KelolaMenuPage() {
       ) : (
         <div>
           {filteredMenus.map((item) => {
-            const isAvail = item.is_available ?? item.isAvailable ?? true;
+            const currentStock = item.stock ?? 0;
+            const draftStock = stockDrafts[String(item.id)] ?? currentStock;
+            const isStockChanged = draftStock !== currentStock;
+            const isAvail = (item.is_available ?? item.isAvailable ?? true) && currentStock > 0;
             const imgSrc =
               item.image_url ||
               item.imageUrl ||
@@ -381,7 +450,7 @@ export default function KelolaMenuPage() {
                     <div
                       className="manajer-toggle-pill"
                       onClick={() => handleToggle(item)}
-                      title="Klik untuk ubah ketersediaan"
+                      title={currentStock <= 0 ? 'Stok habis — tambah stok terlebih dahulu' : 'Klik untuk ubah ketersediaan'}
                     >
                       <span
                         className={`manajer-toggle-pill-option ${
@@ -409,6 +478,113 @@ export default function KelolaMenuPage() {
                   </div>
                   <div className="manajer-menu-details-row">
                     <strong>Harga</strong> : Rp. {Number(item.price).toLocaleString('id-ID')},-
+                  </div>
+                  <div
+                    className="manajer-menu-details-row"
+                    style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
+                  >
+                    <span>
+                      <strong>Stok</strong> :{' '}
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '9999px',
+                          fontSize: '12px',
+                          backgroundColor:
+                            currentStock <= 0 ? '#fee2e2' : currentStock <= 5 ? '#fef3c7' : '#dcfce7',
+                          color:
+                            currentStock <= 0 ? '#991b1b' : currentStock <= 5 ? '#92400e' : '#166534',
+                        }}
+                      >
+                        {currentStock <= 0 ? 'Habis (0)' : `${currentStock} porsi`}
+                      </span>
+                    </span>
+
+                    {/* Pengaturan Stok Cepat */}
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStockDrafts((prev) => ({
+                            ...prev,
+                            [String(item.id)]: Math.max(0, draftStock - 1),
+                          }))
+                        }
+                        style={{
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '6px',
+                          border: '1px solid #d4c5b9',
+                          backgroundColor: '#fff',
+                          cursor: 'pointer',
+                          fontWeight: 700,
+                        }}
+                        title="Kurangi stok"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draftStock}
+                        onChange={(e) =>
+                          setStockDrafts((prev) => ({
+                            ...prev,
+                            [String(item.id)]: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        style={{
+                          width: '64px',
+                          padding: '3px 6px',
+                          borderRadius: '6px',
+                          border: '1px solid #d4c5b9',
+                          textAlign: 'center',
+                          fontSize: '13px',
+                          fontWeight: 700,
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStockDrafts((prev) => ({
+                            ...prev,
+                            [String(item.id)]: draftStock + 1,
+                          }))
+                        }
+                        style={{
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '6px',
+                          border: '1px solid #d4c5b9',
+                          backgroundColor: '#fff',
+                          cursor: 'pointer',
+                          fontWeight: 700,
+                        }}
+                        title="Tambah stok"
+                      >
+                        +
+                      </button>
+                      {isStockChanged && (
+                        <button
+                          type="button"
+                          disabled={savingStockId === item.id}
+                          onClick={() => handleQuickStockSave(item, draftStock)}
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            border: 'none',
+                            backgroundColor: '#2c1810',
+                            color: '#fff',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {savingStockId === item.id ? '...' : 'Simpan Stok'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {item.description && (
                     <div className="manajer-menu-details-row" style={{ color: '#665c54' }}>
@@ -504,23 +680,56 @@ export default function KelolaMenuPage() {
                 </select>
               </div>
 
-              <div className="manajer-form-group">
-                <label className="manajer-form-label">Harga (Rp) *</label>
-                <input
-                  type="number"
-                  className="manajer-form-input"
-                  min="1000"
-                  step="500"
-                  placeholder="Contoh: 25000"
-                  value={formData.price || ''}
-                  onChange={(e) =>
-                    setFormData({ ...formData, price: Number(e.target.value) })
-                  }
-                  required
-                />
-                <span style={{ fontSize: '12px', color: '#665c54' }}>
-                  Wajib bernilai positif (BR-06)
-                </span>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="manajer-form-group">
+                  <label className="manajer-form-label">Harga (Rp) *</label>
+                  <input
+                    type="number"
+                    className="manajer-form-input"
+                    min="1000"
+                    step="500"
+                    placeholder="Contoh: 25000"
+                    value={formData.price || ''}
+                    onChange={(e) =>
+                      setFormData({ ...formData, price: Number(e.target.value) })
+                    }
+                    required
+                  />
+                  <span style={{ fontSize: '12px', color: '#665c54' }}>
+                    Wajib bernilai positif (BR-06)
+                  </span>
+                </div>
+
+                <div className="manajer-form-group">
+                  <label className="manajer-form-label">Stok Menu (Porsi) *</label>
+                  <input
+                    type="number"
+                    className="manajer-form-input"
+                    min="0"
+                    step="1"
+                    placeholder="Contoh: 20"
+                    value={formData.stock}
+                    onChange={(e) => {
+                      const nextStock = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                      setFormData((prev) => ({
+                        ...prev,
+                        stock: nextStock,
+                        is_available:
+                          nextStock <= 0
+                            ? false
+                            : prev.stock <= 0 && nextStock > 0
+                            ? true
+                            : prev.is_available,
+                      }));
+                    }}
+                    required
+                  />
+                  <span style={{ fontSize: '12px', color: formData.stock <= 0 ? '#dc2626' : '#665c54' }}>
+                    {formData.stock <= 0
+                      ? 'Stok 0 otomatis menjadikan menu Habis'
+                      : 'Otomatis nonaktif bila stok mencapai 0'}
+                  </span>
+                </div>
               </div>
 
               <div className="manajer-form-group">
@@ -623,13 +832,22 @@ export default function KelolaMenuPage() {
               </div>
 
               <div className="manajer-form-group">
-                <label className="manajer-form-label">Status Ketersediaan Awal</label>
+                <label className="manajer-form-label">Status Ketersediaan</label>
                 <div style={{ display: 'flex', gap: '16px', marginTop: '6px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: formData.stock <= 0 ? 'not-allowed' : 'pointer',
+                      opacity: formData.stock <= 0 ? 0.5 : 1,
+                    }}
+                  >
                     <input
                       type="radio"
                       name="is_available"
-                      checked={formData.is_available === true}
+                      disabled={formData.stock <= 0}
+                      checked={formData.is_available === true && formData.stock > 0}
                       onChange={() => setFormData({ ...formData, is_available: true })}
                     />
                     Tersedia (ON)
@@ -638,7 +856,7 @@ export default function KelolaMenuPage() {
                     <input
                       type="radio"
                       name="is_available"
-                      checked={formData.is_available === false}
+                      checked={formData.is_available === false || formData.stock <= 0}
                       onChange={() => setFormData({ ...formData, is_available: false })}
                     />
                     Habis / Nonaktif (OFF)

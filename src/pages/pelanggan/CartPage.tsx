@@ -212,6 +212,8 @@ export default function CartPage() {
                           <button
                             type="button"
                             className="btn-qty-mini"
+                            disabled={item.stock !== undefined && item.quantity >= item.stock}
+                            title={item.stock !== undefined && item.quantity >= item.stock ? `Maksimal stok: ${item.stock}` : undefined}
                             onClick={() => updateQuantity(item.menu_item_id, item.quantity + 1)}
                           >
                             +

@@ -8,6 +8,7 @@ export interface CartItem {
   image_url: string;
   quantity: number;
   subtotal: number;
+  stock?: number;
   notes?: string;
 }
 
@@ -54,18 +55,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const addToCart = (menuItem: MenuItemData, qty: number = 1, notes: string = '') => {
     setCart((prev) => {
+      const maxStock = menuItem.stock;
       const existingIndex = prev.findIndex((i) => i.menu_item_id === menuItem.id);
       if (existingIndex > -1) {
         const next = [...prev];
-        const newQty = next[existingIndex].quantity + qty;
+        const rawQty = next[existingIndex].quantity + qty;
+        const newQty = maxStock !== undefined ? Math.min(rawQty, maxStock) : rawQty;
+        if (newQty <= 0) return prev;
         next[existingIndex] = {
           ...next[existingIndex],
           quantity: newQty,
           subtotal: next[existingIndex].price * newQty,
+          stock: maxStock ?? next[existingIndex].stock,
           notes: notes || next[existingIndex].notes || '',
         };
         return next;
       }
+      const initialQty = maxStock !== undefined ? Math.min(qty, maxStock) : qty;
+      if (initialQty <= 0) return prev;
       return [
         ...prev,
         {
@@ -73,8 +80,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           name: menuItem.name,
           price: menuItem.price,
           image_url: menuItem.image_url,
-          quantity: qty,
-          subtotal: menuItem.price * qty,
+          quantity: initialQty,
+          subtotal: menuItem.price * initialQty,
+          stock: maxStock,
           notes: notes || '',
         },
       ];
@@ -87,11 +95,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
     setCart((prev) =>
-      prev.map((item) =>
-        item.menu_item_id === menuItemId
-          ? { ...item, quantity, subtotal: item.price * quantity }
-          : item
-      )
+      prev.map((item) => {
+        if (item.menu_item_id !== menuItemId) return item;
+        const cappedQty = item.stock !== undefined ? Math.min(quantity, item.stock) : quantity;
+        return { ...item, quantity: cappedQty, subtotal: item.price * cappedQty };
+      })
     );
   };
 

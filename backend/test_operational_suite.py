@@ -70,6 +70,7 @@ from app.api.v1.endpoints.dapur import (
 from app.api.v1.endpoints.manajer import (
     tambah_menu_baru,
     ubah_data_menu,
+    atur_stok_menu,
     atur_ketersediaan_menu,
     hapus_menu,
     tambah_kategori,
@@ -164,6 +165,7 @@ class TestEtaCafeOperationalSuite(unittest.TestCase):
             category_id=self.cat_kopi.id,
             price=15000.0,
             description="Menu contoh yang stoknya tidak tersedia",
+            stock=0,
             is_available=False,
         )
         self.db.add_all([self.menu_kopi, self.menu_nasi, self.menu_habis])
@@ -564,6 +566,73 @@ class TestEtaCafeOperationalSuite(unittest.TestCase):
         csv_content = csv_res.body.decode("utf-8")
         self.assertIn("ID Pesanan", csv_content)
         self.assertIn("Pelanggan Laporan", csv_content)
+
+    def test_16_manajemen_stok_dan_otomatis_habis(self):
+        """Pengaturan stok oleh manajer, pengurangan stok saat checkout, dan otomatis habis saat stok 0."""
+        # 1. Buat menu dengan stok = 2
+        menu_terbatas = tambah_menu_baru(
+            payload=MenuItemCreate(
+                name="Es Kopi Spesial Terbatas",
+                category_id=self.cat_kopi.id,
+                price=22000.0,
+                stock=2,
+                is_available=True,
+            ),
+            db=self.db,
+        )
+        self.assertEqual(menu_terbatas.stock, 2)
+        self.assertTrue(menu_terbatas.is_available)
+
+        # 2. Pesan melebihi stok (diminta 3, stok 2) -> harus ditolak 400
+        with self.assertRaises(HTTPException) as ctx:
+            checkout_pesanan(
+                payload=OrderCreate(
+                    customer_name="Pelanggan Uji Stok",
+                    order_type="langsung",
+                    items=[OrderItemCreate(menu_item_id=menu_terbatas.id, quantity=3)],
+                ),
+                db=self.db,
+                user=self.user_pelanggan,
+            )
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertIn("tidak mencukupi", ctx.exception.detail)
+
+        # 3. Pesan tepat 2 porsi -> stok menjadi 0 dan is_available otomatis False!
+        order = checkout_pesanan(
+            payload=OrderCreate(
+                customer_name="Pelanggan Uji Stok",
+                order_type="langsung",
+                items=[OrderItemCreate(menu_item_id=menu_terbatas.id, quantity=2)],
+            ),
+            db=self.db,
+            user=self.user_pelanggan,
+        )
+        self.db.refresh(menu_terbatas)
+        self.assertEqual(menu_terbatas.stock, 0)
+        self.assertFalse(menu_terbatas.is_available)
+
+        # 4. Manajer mencoba mengaktifkan menu saat stok 0 -> harus ditolak 400
+        with self.assertRaises(HTTPException) as ctx2:
+            atur_ketersediaan_menu(menu_id=menu_terbatas.id, is_available=True, db=self.db)
+        self.assertEqual(ctx2.exception.status_code, 400)
+
+        # 5. Pesanan dibatalkan -> stok kembali 2 dan menu otomatis tersedia kembali
+        batalkan_pesanan_mandiri(order_id=order.id, db=self.db, user=self.user_pelanggan)
+        self.db.refresh(menu_terbatas)
+        self.assertEqual(menu_terbatas.stock, 2)
+        self.assertTrue(menu_terbatas.is_available)
+
+        # 6. Manajer mengubah stok menjadi 0 secara langsung -> otomatis tidak tersedia
+        atur_stok_menu(menu_id=menu_terbatas.id, stock=0, db=self.db)
+        self.db.refresh(menu_terbatas)
+        self.assertEqual(menu_terbatas.stock, 0)
+        self.assertFalse(menu_terbatas.is_available)
+
+        # 7. Manajer menambah stok ke 10 -> otomatis tersedia kembali
+        atur_stok_menu(menu_id=menu_terbatas.id, stock=10, db=self.db)
+        self.db.refresh(menu_terbatas)
+        self.assertEqual(menu_terbatas.stock, 10)
+        self.assertTrue(menu_terbatas.is_available)
 
 
 if __name__ == "__main__":

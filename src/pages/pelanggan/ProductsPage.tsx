@@ -11,7 +11,7 @@ import { useCart, formatRupiah } from "../../context/CartContext";
 import "./ProductsPage.css";
 
 export default function ProductsPage({ initialType = "coffee" }: { initialType?: "coffee" | "pastry" }) {
-  const { addToCart } = useCart();
+  const { cart, addToCart } = useCart();
   const navigate = useNavigate();
   const [categories, setCategories] = useState<CategoryData[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItemData[]>([]);
@@ -75,8 +75,20 @@ export default function ProductsPage({ initialType = "coffee" }: { initialType?:
     setFilteredItems(result);
   }, [searchQuery, selectedCategoryId, menuItems]);
 
+  const handleCategoryChange = (catId: number | string) => {
+    setSelectedCategoryId(catId);
+    setSearchQuery("");
+  };
+
   const handleAddToCart = (e: React.MouseEvent, item: MenuItemData) => {
     e.stopPropagation();
+    const maxStock = item.stock;
+    const inCart = cart.find((c) => c.menu_item_id === item.id)?.quantity || 0;
+    if (maxStock !== undefined && inCart >= maxStock) {
+      setToastMessage(`⚠ Stok "${item.name}" tersisa ${maxStock} porsi (sudah di keranjang).`);
+      setTimeout(() => setToastMessage(null), 2500);
+      return;
+    }
     addToCart(item, 1);
     setToastMessage(`✓ ${item.name} berhasil ditambahkan ke keranjang!`);
     setTimeout(() => setToastMessage(null), 2200);
@@ -91,7 +103,7 @@ export default function ProductsPage({ initialType = "coffee" }: { initialType?:
             key="all"
             type="button"
             className={selectedCategoryId === "all" ? "category-tab-btn active" : "category-tab-btn"}
-            onClick={() => setSelectedCategoryId("all")}
+            onClick={() => handleCategoryChange("all")}
           >
             Semua Menu
           </button>
@@ -100,7 +112,7 @@ export default function ProductsPage({ initialType = "coffee" }: { initialType?:
               key={cat.id}
               type="button"
               className={selectedCategoryId === cat.id ? "category-tab-btn active" : "category-tab-btn"}
-              onClick={() => setSelectedCategoryId(cat.id)}
+              onClick={() => handleCategoryChange(cat.id)}
             >
               {cat.name}
             </button>
@@ -134,6 +146,8 @@ export default function ProductsPage({ initialType = "coffee" }: { initialType?:
         <div className="products-menu-list">
           {filteredItems.map((item) => {
             const catName = item.category?.name || categoryMap[item.category_id] || "Menu";
+            const stockCount = item.stock ?? 20;
+            const isAvailable = item.is_available && stockCount > 0;
 
             return (
               <div
@@ -151,13 +165,27 @@ export default function ProductsPage({ initialType = "coffee" }: { initialType?:
                 />
                 <div className="menu-card-body">
                   <div>
-                    <span className="menu-card-cat-badge">{catName}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+                      <span className="menu-card-cat-badge" style={{ marginBottom: 0 }}>{catName}</span>
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          padding: "2px 8px",
+                          borderRadius: "9999px",
+                          backgroundColor: !isAvailable ? "#fee2e2" : stockCount <= 5 ? "#fef3c7" : "#ecfdf5",
+                          color: !isAvailable ? "#991b1b" : stockCount <= 5 ? "#92400e" : "#065f46",
+                        }}
+                      >
+                        {!isAvailable ? "Stok Habis" : `Stok: ${stockCount}`}
+                      </span>
+                    </div>
                     <h3 className="menu-card-name">{item.name}</h3>
                     <p className="menu-card-desc">{item.description}</p>
                   </div>
                   <div className="menu-card-footer">
                     <span className="menu-card-price">{formatRupiah(item.price)}</span>
-                    {item.is_available ? (
+                    {isAvailable ? (
                       <button
                         type="button"
                         className="btn-add-cart"
