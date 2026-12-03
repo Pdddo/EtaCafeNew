@@ -26,31 +26,32 @@ function formatRupiah(amount: number): string {
   }).format(amount);
 }
 
+// ---- Parse ISO Timestamp Backend (UTC naive -> local Date) ----
+function parseBackendDate(dateInput?: string | Date | null): Date | null {
+  if (!dateInput) return null;
+  if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+  const trimmed = dateInput.trim();
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = trimmed.includes('T') && !hasTimezone ? `${trimmed}Z` : trimmed;
+  const d = new Date(normalized);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 // ---- Format Jam (Lokal) ----
 function formatTime(isoString?: string | null): string {
-  if (!isoString) return '-';
-  try {
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return '-';
-    return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '-';
-  }
+  const d = parseBackendDate(isoString);
+  if (!d) return '-';
+  return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
 // ---- Ekstraksi Tanggal Lokal (YYYY-MM-DD) Sesuai Zona Waktu Browser ----
 function getLocalDateString(dateInput?: string | Date | null): string {
-  if (!dateInput) return '';
-  try {
-    const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-    if (isNaN(d.getTime())) return '';
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  } catch {
-    return '';
-  }
+  const d = parseBackendDate(dateInput);
+  if (!d) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function getTodayString(): string {
@@ -383,7 +384,7 @@ export default function AntrianPage() {
             </div>
             <div className="dapur-empty-title">
               {activeTab === 'dikonfirmasi'
-                ? 'Tidak ada pesanan menunggu konfirmasi kasir'
+                ? 'Belum ada pesanan siap dimasak'
                 : activeTab === 'proses'
                 ? 'Tidak ada pesanan yang sedang dimasak'
                 : filterDate
@@ -423,7 +424,65 @@ export default function AntrianPage() {
               {/* SISI KANAN: Detail Pesanan */}
               <div className="dapur-card-right-content">
                 <div>
-                  <h3 className="dapur-card-title">Detail Pesanan</h3>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                    <div>
+                      <h3 className="dapur-card-title" style={{ margin: 0 }}>
+                        Detail Pesanan #{order.orderNumber}
+                      </h3>
+                      <div style={{ fontSize: '12px', color: '#665c54', marginTop: '2px' }}>
+                        Pemesan: <strong>{order.customerName}</strong>
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        backgroundColor:
+                          order.status === 'Selesai'
+                            ? '#dcfce7'
+                            : order.status === 'Sedang Diproses' || order.status === 'Diproses'
+                            ? '#fef3c7'
+                            : '#fee2e2',
+                        color:
+                          order.status === 'Selesai'
+                            ? '#166534'
+                            : order.status === 'Sedang Diproses' || order.status === 'Diproses'
+                            ? '#b45309'
+                            : '#b91c1c',
+                      }}
+                    >
+                      {order.status}
+                    </span>
+                  </div>
+
+                  {/* Rincian Timeline Update Status */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '8px 14px',
+                      fontSize: '12px',
+                      color: '#5a4636',
+                      backgroundColor: '#faf7f2',
+                      border: '1px solid #ebdccb',
+                      borderRadius: '10px',
+                      padding: '8px 12px',
+                      marginBottom: '14px',
+                    }}
+                  >
+                    <span>📝 Dipesan: <strong>{formatTime(order.createdAt)}</strong></span>
+                    {order.confirmedAt && (
+                      <span>✔ Dikonfirmasi: <strong>{formatTime(order.confirmedAt)}</strong></span>
+                    )}
+                    {order.processingAt && (
+                      <span>🍳 Diproses: <strong>{formatTime(order.processingAt)}</strong></span>
+                    )}
+                    {order.completedAt && (
+                      <span>✅ Selesai: <strong>{formatTime(order.completedAt)}</strong></span>
+                    )}
+                  </div>
 
                   {/* List Item */}
                   <div className="dapur-card-items-list">
@@ -537,7 +596,10 @@ export default function AntrianPage() {
               <div><strong>No. Pesanan:</strong> #{receiptOrder.orderNumber}</div>
               <div><strong>Meja:</strong> {receiptOrder.tableNumber ? `Meja ${receiptOrder.tableNumber}` : 'Take Away'}</div>
               <div><strong>Pelanggan:</strong> {receiptOrder.customerName || 'Umum'}</div>
-              <div><strong>Waktu:</strong> {new Date(receiptOrder.createdAt).toLocaleString('id-ID')}</div>
+              <div><strong>Dipesan:</strong> {(parseBackendDate(receiptOrder.createdAt) || new Date()).toLocaleString('id-ID')}</div>
+              {receiptOrder.confirmedAt && <div><strong>Dikonfirmasi Kasir:</strong> {formatTime(receiptOrder.confirmedAt)}</div>}
+              {receiptOrder.processingAt && <div><strong>Mulai Dimasak:</strong> {formatTime(receiptOrder.processingAt)}</div>}
+              {receiptOrder.completedAt && <div><strong>Selesai Disajikan:</strong> {formatTime(receiptOrder.completedAt)}</div>}
               <div><strong>Status:</strong> <span style={{ textTransform: 'uppercase', fontWeight: 'bold' }}>{receiptOrder.status}</span></div>
             </div>
 

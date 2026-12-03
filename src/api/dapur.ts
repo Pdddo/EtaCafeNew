@@ -25,8 +25,14 @@ export async function completeOrder(orderId: number | string): Promise<Order> {
 }
 
 export async function getCompletedOrdersToday(targetDate?: string): Promise<Order[]> {
-  const query = targetDate ? `?target_date=${encodeURIComponent(targetDate)}` : '';
-  return request<Order[]>(`/dapur/orders/completed-today${query}`);
+  const params = new URLSearchParams();
+  if (targetDate) {
+    params.set('target_date', targetDate);
+    params.set('tz_offset', String(new Date().getTimezoneOffset()));
+  } else {
+    params.set('target_date', 'all');
+  }
+  return request<Order[]>(`/dapur/orders/completed-today?${params.toString()}`);
 }
 
 export const DapurAPI = {

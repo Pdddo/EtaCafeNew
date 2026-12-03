@@ -7,7 +7,7 @@ Aturan Bisnis: BR-02, BR-09, BR-10
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from typing import List, Optional
 
 from app.db.database import get_db
@@ -36,21 +36,34 @@ def antrean_pesanan_dapur(db: Session = Depends(get_db)):
 
 # ================= 1.1 RIWAYAT PESANAN SELESAI HARI INI (HARUS SEBELUM {order_id}) =================
 @router.get("/orders/completed-today", response_model=List[OrderOut])
-def pesanan_selesai_hari_ini(target_date: Optional[str] = None, db: Session = Depends(get_db)):
+def pesanan_selesai_hari_ini(
+    target_date: Optional[str] = None,
+    tz_offset: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
     """
     Menampilkan daftar pesanan yang telah diselesaikan oleh Dapur.
-    Jika target_date diberikan (format YYYY-MM-DD), filter sesuai tanggal.
-    Jika tidak, tampilkan pesanan selesai hari ini atau pesanan selesai terbaru.
+    Jika target_date diberikan (format YYYY-MM-DD), filter sesuai tanggal
+    (mendukung tz_offset menit dari browser agar sinkron dengan UTC di DB).
     """
     query = db.query(Order).filter(Order.status == OrderStatus.SELESAI)
+    ts_col = func.coalesce(Order.completed_at, Order.created_at)
+
     if target_date and target_date.lower() != "all":
-        query = query.filter(func.date(func.coalesce(Order.completed_at, Order.created_at)) == target_date)
-    else:
-        # Default: pesanan selesai hari ini
-        today_orders = query.filter(func.date(func.coalesce(Order.completed_at, Order.created_at)) == date.today()).all()
+        try:
+            local_start = datetime.strptime(target_date, "%Y-%m-%d")
+            offset_mins = tz_offset if tz_offset is not None else 0
+            utc_start = local_start + timedelta(minutes=offset_mins)
+            utc_end = utc_start + timedelta(days=1)
+            query = query.filter(ts_col >= utc_start, ts_col < utc_end)
+        except ValueError:
+            query = query.filter(func.date(ts_col) == target_date)
+    elif not target_date:
+        # Default: pesanan selesai hari ini (fallback ke terbaru jika kosong)
+        today_orders = query.filter(func.date(ts_col) == date.today()).order_by(ts_col.desc()).all()
         if today_orders:
             return today_orders
-    return query.order_by(func.coalesce(Order.completed_at, Order.created_at).desc()).limit(100).all()
+    return query.order_by(ts_col.desc()).limit(100).all()
 
 
 # ================= 2. DETAIL PESANAN & CATATAN KHUSUS (FR-23) =================

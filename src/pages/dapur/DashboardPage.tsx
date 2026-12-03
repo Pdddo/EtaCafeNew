@@ -12,16 +12,22 @@ import { DapurAPI } from '../../api/dapur';
 import { useAuth } from '../../context/AuthContext';
 import type { Order } from '../../types';
 
+// Parse ISO Timestamp Backend (UTC naive -> local Date)
+function parseBackendDate(dateInput?: string | Date | null): Date | null {
+  if (!dateInput) return null;
+  if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+  const trimmed = dateInput.trim();
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = trimmed.includes('T') && !hasTimezone ? `${trimmed}Z` : trimmed;
+  const d = new Date(normalized);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 // Format Jam Lokal
 function formatTime(isoString?: string | null): string {
-  if (!isoString) return '-';
-  try {
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return '-';
-    return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '-';
-  }
+  const d = parseBackendDate(isoString);
+  if (!d) return '-';
+  return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
 // Format Tanggal Hari Ini (YYYY-MM-DD)
@@ -424,8 +430,8 @@ export default function DapurDashboardPage() {
                       gap: '12px',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <span
                           style={{
                             backgroundColor: isReady ? '#844c1c' : '#166534',
@@ -441,10 +447,24 @@ export default function DapurDashboardPage() {
                         <span style={{ fontSize: '13px', fontWeight: 700, color: '#2c1810' }}>
                           #{order.orderNumber}
                         </span>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            backgroundColor: isReady ? '#fee2e2' : '#fef3c7',
+                            color: isReady ? '#b91c1c' : '#b45309',
+                          }}
+                        >
+                          {order.status}
+                        </span>
                       </div>
 
-                      <div style={{ fontSize: '12px', color: '#888' }}>
-                        🕒 {formatTime(order.confirmedAt || order.createdAt)}
+                      <div style={{ fontSize: '11px', color: '#665c54' }}>
+                        📝 {formatTime(order.createdAt)}
+                        {order.confirmedAt && ` • ✔ ${formatTime(order.confirmedAt)}`}
+                        {order.processingAt && ` • 🍳 ${formatTime(order.processingAt)}`}
                       </div>
                     </div>
 
@@ -585,6 +605,117 @@ export default function DapurDashboardPage() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* ═══════════════════ SEKSI 2.5: RIWAYAT SELESAI HARI INI ═══════════════════ */}
+      <div
+        style={{
+          backgroundColor: '#ffffff',
+          borderRadius: '20px',
+          padding: '24px',
+          border: '1px solid #ebdccb',
+          boxShadow: '0 2px 8px rgba(44, 24, 16, 0.04)',
+          marginBottom: '32px',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '16px',
+            flexWrap: 'wrap',
+            gap: '8px',
+          }}
+        >
+          <div>
+            <h2 style={{ fontSize: '18px', fontWeight: 800, margin: 0, color: '#2c1810' }}>
+              ✅ Pesanan Selesai Disajikan Hari Ini
+            </h2>
+            <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#665c54' }}>
+              Rincian pesanan yang telah selesai dimasak beserta waktu penyelesaiannya
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/dapur/antrian')}
+            style={{
+              fontSize: '12px',
+              fontWeight: 700,
+              color: '#844c1c',
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            Buka Riwayat Lengkap ({completedOrders.length}) ➔
+          </button>
+        </div>
+
+        {completedOrders.length === 0 ? (
+          <div
+            style={{
+              backgroundColor: '#faf7f2',
+              borderRadius: '14px',
+              padding: '24px 20px',
+              textAlign: 'center',
+              color: '#665c54',
+              fontSize: '13px',
+            }}
+          >
+            Belum ada pesanan yang selesai disajikan hari ini.
+          </div>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gap: '12px',
+            }}
+          >
+            {completedOrders.slice(0, 6).map((order) => (
+              <div
+                key={order.id}
+                style={{
+                  backgroundColor: '#f0fdf4',
+                  border: '1px solid #bbf7d0',
+                  borderRadius: '14px',
+                  padding: '14px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontWeight: 800, fontSize: '13px', color: '#166534' }}>
+                    #{order.orderNumber}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      backgroundColor: '#dcfce7',
+                      color: '#166534',
+                    }}
+                  >
+                    {order.status}
+                  </span>
+                </div>
+                <div style={{ fontSize: '12px', color: '#2c1810', fontWeight: 600 }}>
+                  {order.tableNumber ? `Meja ${order.tableNumber}` : 'Take Away'} • {order.customerName}
+                </div>
+                <div style={{ fontSize: '11px', color: '#4b5563' }}>
+                  📝 {formatTime(order.createdAt)}
+                  {order.confirmedAt && ` • ✔ ${formatTime(order.confirmedAt)}`}
+                  {order.processingAt && ` • 🍳 ${formatTime(order.processingAt)}`}
+                  {order.completedAt && ` • ✅ ${formatTime(order.completedAt)}`}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ═══════════════════ SEKSI 3: PANDUAN STANDAR OPERASIONAL (SOP) DAPUR ═══════════════════ */}
